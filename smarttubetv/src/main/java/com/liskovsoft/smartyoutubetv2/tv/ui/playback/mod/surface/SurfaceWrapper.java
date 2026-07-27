@@ -8,4 +8,16 @@ public interface SurfaceWrapper {
     int SURFACE_CREATED = 1;
     void setSurfaceHolderCallback(SurfaceHolder.Callback callback);
     View getSurfaceView();
+
+    default void setVideoSize(int width, int height) {
+        // Only GPU-backed wrappers need the decoded texture size.
+    }
+
+    default void setEnhancementStrength(float strength) {
+        // Only enhancement wrappers expose a tunable shader.
+    }
+
+    default void release() {
+        // SurfaceView and TextureView are owned by the Android view hierarchy.
+    }
 }

@@ -108,6 +108,7 @@ public class Utils {
             "org.smarttube.beta",
             "org.smarttube.stable",
             "app.smarttube.fdroid",
+            "app.smarttube.enhanced",
     };
     public static final String[] BACKUP_PREFS = {
             "yt_service_prefs.xml",

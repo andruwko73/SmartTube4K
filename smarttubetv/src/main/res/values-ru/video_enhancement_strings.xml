@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_enhancement_enable">Включить 4K+</string>
+    <string name="video_enhancement_disable">Выключить 4K+</string>
+    <string name="video_enhancement_enabled">4K+ включён: быстрый GPU</string>
+    <string name="video_enhancement_disabled">4K+ выключен</string>
+    <string name="video_enhancement_unsupported">4K+ недоступен: требуется OpenGL ES 2.0</string>
+    <string name="video_enhancement_dialog_title">Улучшение видео 4K+</string>
+    <string name="video_enhancement_mode_auto">Авто</string>
+    <string name="video_enhancement_mode_auto_desc">Безопасное однопроходное GPU-улучшение для этого телевизора</string>
+    <string name="video_enhancement_mode_fast">Быстрый GPU</string>
+    <string name="video_enhancement_mode_fast_desc">Адаптивная резкость и масштабирование без копирования кадров через CPU</string>
+    <string name="video_enhancement_mode_ai">AI</string>
+    <string name="video_enhancement_mode_ai_desc">Экспериментально; до подключения AI работает быстрый GPU-режим</string>
+    <string name="video_enhancement_ai_fallback">AI-модуль пока не подключён; работает быстрый GPU-режим</string>
+</resources>

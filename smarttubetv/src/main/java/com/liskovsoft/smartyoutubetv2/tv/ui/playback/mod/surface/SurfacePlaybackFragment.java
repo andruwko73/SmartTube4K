@@ -16,6 +16,7 @@ import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerEngine;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.enhance.VideoEnhancementSettings;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 /**
@@ -31,6 +32,10 @@ public class SurfacePlaybackFragment extends PlaybackSupportFragment {
     private float mAspectRatio;
     private float mPixelRatio = 1.0f;
     private float mVideoAspectRatio;
+    private int mVideoWidth = 1920;
+    private int mVideoHeight = 1080;
+    private SurfaceHolder.Callback mSurfaceHolderCallback;
+    private VideoEnhancementSettings mVideoEnhancementSettings;
 
     @Override
     public View onCreateView(
@@ -39,9 +44,8 @@ public class SurfacePlaybackFragment extends PlaybackSupportFragment {
         if (root == null) {
             throw new IllegalStateException("Can't create root of SurfacePlaybackFragment");
         }
-        mVideoSurfaceWrapper = (PlayerTweaksData.instance(getContext()).isTextureViewEnabled() ||
-                PlayerData.instance(getContext()).getRotationAngle() != 0) ?
-                new TextureViewWrapper(getContext(), root) : new SurfaceViewWrapper(getContext(), root);
+        mVideoEnhancementSettings = new VideoEnhancementSettings(getContext());
+        mVideoSurfaceWrapper = createSurfaceWrapper(root, mVideoEnhancementSettings.isEnabled());
         mVideoSurfaceRoot = root.findViewById(com.liskovsoft.smartyoutubetv2.tv.R.id.surface_root);
         mVideoSurfaceRoot.addView(mVideoSurfaceWrapper.getSurfaceView(), 0);
         mVideoSurfaceRoot.setAspectRatioListener((targetAspectRatio, naturalAspectRatio, aspectRatioMismatch) -> scaleIfNeeded());
@@ -55,6 +59,7 @@ public class SurfacePlaybackFragment extends PlaybackSupportFragment {
      * Adds {@link SurfaceHolder.Callback} to {@link SurfaceView}.
      */
     public void setSurfaceHolderCallback(SurfaceHolder.Callback callback) {
+        mSurfaceHolderCallback = callback;
         if (mVideoSurfaceWrapper != null) {
             mVideoSurfaceWrapper.setSurfaceHolderCallback(callback);
         }
@@ -62,7 +67,12 @@ public class SurfacePlaybackFragment extends PlaybackSupportFragment {
 
     @Override
     protected void onVideoSizeChanged(int width, int height) {
+        mVideoWidth = width;
+        mVideoHeight = height;
         mVideoAspectRatio = ((float) width) / height;
+        if (mVideoSurfaceWrapper != null) {
+            mVideoSurfaceWrapper.setVideoSize(width, height);
+        }
         mVideoSurfaceRoot.setAspectRatio(calculateAspectRatio());
     }
 
@@ -75,8 +85,48 @@ public class SurfacePlaybackFragment extends PlaybackSupportFragment {
 
     @Override
     public void onDestroyView() {
+        if (mVideoSurfaceWrapper != null) {
+            mVideoSurfaceWrapper.release();
+            mVideoSurfaceWrapper.setSurfaceHolderCallback(null);
+        }
         mVideoSurfaceWrapper = null;
+        mSurfaceHolderCallback = null;
         super.onDestroyView();
+    }
+
+    public boolean isVideoEnhancementActive() {
+        return mVideoSurfaceWrapper instanceof EnhancingSurfaceViewWrapper;
+    }
+
+    /** Switches the decoder surface without copying frames through CPU memory. */
+    public boolean setVideoEnhancementEnabled(boolean enabled) {
+        if (mVideoSurfaceRoot == null || getContext() == null ||
+                mVideoEnhancementSettings == null) {
+            return false;
+        }
+
+        if (enabled && !mVideoEnhancementSettings.getCapabilities().supportsFastBackend()) {
+            return false;
+        }
+
+        if (enabled == isVideoEnhancementActive()) {
+            if (enabled) {
+                mVideoSurfaceWrapper.setEnhancementStrength(
+                        mVideoEnhancementSettings.getSharpenStrength());
+            }
+            return enabled;
+        }
+
+        replaceSurfaceWrapper(createSurfaceWrapper((ViewGroup) getView(), enabled));
+        return enabled;
+    }
+
+    public void refreshVideoEnhancementMode() {
+        if (mVideoSurfaceWrapper instanceof EnhancingSurfaceViewWrapper &&
+                mVideoEnhancementSettings != null) {
+            mVideoSurfaceWrapper.setEnhancementStrength(
+                    mVideoEnhancementSettings.getSharpenStrength());
+        }
     }
 
     /** Returns the {@link ResizeMode}. */
@@ -110,9 +160,7 @@ public class SurfacePlaybackFragment extends PlaybackSupportFragment {
         if (mVideoSurfaceWrapper instanceof TextureViewWrapper) {
             mVideoSurfaceRoot.setRotation(angle);
         } else {
-            mVideoSurfaceRoot.removeView(mVideoSurfaceWrapper.getSurfaceView());
-            mVideoSurfaceWrapper = new TextureViewWrapper(getContext(), (ViewGroup) getView());
-            mVideoSurfaceRoot.addView(mVideoSurfaceWrapper.getSurfaceView(), 0);
+            replaceSurfaceWrapper(new TextureViewWrapper(getContext(), (ViewGroup) getView()));
             mVideoSurfaceRoot.setRotation(angle);
 
             ((PlayerEngine) this).restartEngine();
@@ -129,9 +177,7 @@ public class SurfacePlaybackFragment extends PlaybackSupportFragment {
         if (mVideoSurfaceWrapper instanceof TextureViewWrapper) {
             mVideoSurfaceRoot.setScaleX(scaleX);
         } else {
-            mVideoSurfaceRoot.removeView(mVideoSurfaceWrapper.getSurfaceView());
-            mVideoSurfaceWrapper = new TextureViewWrapper(getContext(), (ViewGroup) getView());
-            mVideoSurfaceRoot.addView(mVideoSurfaceWrapper.getSurfaceView(), 0);
+            replaceSurfaceWrapper(new TextureViewWrapper(getContext(), (ViewGroup) getView()));
             mVideoSurfaceRoot.setScaleX(scaleX);
 
             ((PlayerEngine) this).restartEngine();
@@ -230,5 +276,30 @@ public class SurfacePlaybackFragment extends PlaybackSupportFragment {
 
     private float calculateAspectRatio() {
         return (mAspectRatio == 0 ? mVideoAspectRatio : mAspectRatio) * mPixelRatio;
+    }
+
+    private SurfaceWrapper createSurfaceWrapper(ViewGroup root, boolean enhancementEnabled) {
+        if (enhancementEnabled && mVideoEnhancementSettings != null &&
+                mVideoEnhancementSettings.getCapabilities().supportsFastBackend() &&
+                PlayerData.instance(getContext()).getRotationAngle() == 0) {
+            return new EnhancingSurfaceViewWrapper(getContext(), root, mVideoEnhancementSettings);
+        }
+
+        return (PlayerTweaksData.instance(getContext()).isTextureViewEnabled() ||
+                PlayerData.instance(getContext()).getRotationAngle() != 0) ?
+                new TextureViewWrapper(getContext(), root) : new SurfaceViewWrapper(getContext(), root);
+    }
+
+    private void replaceSurfaceWrapper(SurfaceWrapper replacement) {
+        if (mVideoSurfaceWrapper != null) {
+            mVideoSurfaceWrapper.release();
+            mVideoSurfaceWrapper.setSurfaceHolderCallback(null);
+            mVideoSurfaceRoot.removeView(mVideoSurfaceWrapper.getSurfaceView());
+        }
+
+        mVideoSurfaceWrapper = replacement;
+        mVideoSurfaceRoot.addView(mVideoSurfaceWrapper.getSurfaceView(), 0);
+        mVideoSurfaceWrapper.setVideoSize(mVideoWidth, mVideoHeight);
+        mVideoSurfaceWrapper.setSurfaceHolderCallback(mSurfaceHolderCallback);
     }
 }

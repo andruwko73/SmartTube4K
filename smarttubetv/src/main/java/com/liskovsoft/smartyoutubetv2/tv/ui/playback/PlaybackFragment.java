@@ -47,12 +47,16 @@ import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 import com.google.android.exoplayer2.util.Util;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
 import com.liskovsoft.sharedutils.helpers.Helpers;
+import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.sharedutils.mylogger.Log;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.controller.ExoPlayerController;
@@ -78,6 +82,8 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.misc.ProgressBarManager;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.playerglue.tweaks.PlaybackTransportRowPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.mod.SeekModePlaybackFragment;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.enhance.EnhancementProfileSelector;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.enhance.VideoEnhancementSettings;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.mod.surface.SurfacePlaybackFragmentGlueHost;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.BackboneQueueNavigator;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.VideoPlayerGlue;
@@ -89,6 +95,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.time.EndingTimeView;
 import com.liskovsoft.googlecommon.common.helpers.YouTubeHelper;
 
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -125,6 +132,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private Boolean mIsControlsShownPreviously;
     private Video mPendingFocus;
     private String mSelectedVideoId;
+    private VideoEnhancementSettings mVideoEnhancementSettings;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -139,6 +147,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mBackgroundManager = getLeanbackActivity().getBackgroundManager();
         mBackgroundManager.setBackgroundColor(ContextCompat.getColor(getContext(), R.color.player_background));
         mPlayerInitializer = new ExoPlayerInitializer(getContext());
+        mVideoEnhancementSettings = new VideoEnhancementSettings(getContext());
 
         mPlaybackPresenter = PlaybackPresenter.instance(getContext());
         mPlaybackPresenter.setView(this);
@@ -496,6 +505,8 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mPlayerGlue.setHost(new SurfacePlaybackFragmentGlueHost(this));
         mPlayerGlue.setSeekEnabled(true);
         mPlayerGlue.setControlsOverlayAutoHideEnabled(false); // don't show controls on some player events like play/pause/end
+        mPlayerGlue.setButtonState(R.id.action_video_enhance,
+                isVideoEnhancementActive() ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF);
         StoryboardSeekDataProvider.setSeekProvider(mPlayerGlue);
         hideControlsOverlay(true); // fix player ui not synced correctly
 
@@ -810,11 +821,19 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
         @Override
         public void onAction(int actionId, int actionIndex) {
+            if (actionId == R.id.action_video_enhance) {
+                toggleVideoEnhancement(actionIndex);
+                return;
+            }
             mPlaybackPresenter.onButtonClicked(actionId, actionIndex);
         }
 
         @Override
         public void onLongAction(int actionId, int actionIndex) {
+            if (actionId == R.id.action_video_enhance) {
+                showVideoEnhancementDialog();
+                return;
+            }
             mPlaybackPresenter.onButtonLongClicked(actionId, actionIndex);
         }
 
@@ -826,6 +845,75 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         @Override
         public boolean onKeyDown(int keyCode) {
             return mPlaybackPresenter.onKeyDown(keyCode);
+        }
+    }
+
+    private void toggleVideoEnhancement(int currentState) {
+        boolean enable = currentState != PlayerUI.BUTTON_ON;
+
+        if (enable && !mVideoEnhancementSettings.getCapabilities().supportsFastBackend()) {
+            mVideoEnhancementSettings.setEnabled(false);
+            setButtonState(R.id.action_video_enhance, PlayerUI.BUTTON_OFF);
+            MessageHelpers.showMessage(getContext(), R.string.video_enhancement_unsupported);
+            return;
+        }
+
+        mVideoEnhancementSettings.setEnabled(enable);
+        boolean active = setVideoEnhancementEnabled(enable);
+        setButtonState(R.id.action_video_enhance,
+                active ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF);
+        MessageHelpers.showMessage(getContext(), active ?
+                R.string.video_enhancement_enabled : R.string.video_enhancement_disabled);
+    }
+
+    private void showVideoEnhancementDialog() {
+        int selectedMode = mVideoEnhancementSettings.getMode();
+        List<OptionItem> options = new ArrayList<>();
+        options.add(createEnhancementModeOption(
+                EnhancementProfileSelector.MODE_AUTO,
+                R.string.video_enhancement_mode_auto,
+                R.string.video_enhancement_mode_auto_desc,
+                selectedMode));
+        options.add(createEnhancementModeOption(
+                EnhancementProfileSelector.MODE_FAST,
+                R.string.video_enhancement_mode_fast,
+                R.string.video_enhancement_mode_fast_desc,
+                selectedMode));
+        options.add(createEnhancementModeOption(
+                EnhancementProfileSelector.MODE_AI,
+                R.string.video_enhancement_mode_ai,
+                R.string.video_enhancement_mode_ai_desc,
+                selectedMode));
+
+        AppDialogPresenter presenter = AppDialogPresenter.instance(getContext());
+        presenter.appendRadioCategory(
+                mVideoEnhancementSettings.getCapabilities().getSummary(), options);
+        presenter.showDialog(getString(R.string.video_enhancement_dialog_title));
+    }
+
+    private OptionItem createEnhancementModeOption(int mode, int titleResId,
+                                                    int descriptionResId, int selectedMode) {
+        return UiOptionItem.from(getString(titleResId), getString(descriptionResId), option -> {
+            if (option.isSelected()) {
+                applyVideoEnhancementMode(mode);
+            }
+        }, mode == selectedMode);
+    }
+
+    private void applyVideoEnhancementMode(int mode) {
+        mVideoEnhancementSettings.setMode(mode);
+        mVideoEnhancementSettings.setEnabled(true);
+        boolean active = setVideoEnhancementEnabled(true);
+        refreshVideoEnhancementMode();
+        setButtonState(R.id.action_video_enhance,
+                active ? PlayerUI.BUTTON_ON : PlayerUI.BUTTON_OFF);
+
+        if (!active) {
+            MessageHelpers.showMessage(getContext(), R.string.video_enhancement_unsupported);
+        } else if (mVideoEnhancementSettings.isAiFallbackActive()) {
+            MessageHelpers.showMessage(getContext(), R.string.video_enhancement_ai_fallback);
+        } else {
+            MessageHelpers.showMessage(getContext(), R.string.video_enhancement_enabled);
         }
     }
 

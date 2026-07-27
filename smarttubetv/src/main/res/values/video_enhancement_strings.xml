@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_enhancement_enable">Enable 4K+</string>
+    <string name="video_enhancement_disable">Disable 4K+</string>
+    <string name="video_enhancement_enabled">4K+ enabled: Fast GPU</string>
+    <string name="video_enhancement_disabled">4K+ disabled</string>
+    <string name="video_enhancement_unsupported">4K+ is unavailable: OpenGL ES 2.0 is required</string>
+    <string name="video_enhancement_dialog_title">4K+ video enhancement</string>
+    <string name="video_enhancement_mode_auto">Auto</string>
+    <string name="video_enhancement_mode_auto_desc">Conservative single-pass GPU enhancement selected for this TV</string>
+    <string name="video_enhancement_mode_fast">Fast GPU</string>
+    <string name="video_enhancement_mode_fast_desc">Edge-adaptive sharpening and scaling with no CPU frame copies</string>
+    <string name="video_enhancement_mode_ai">AI</string>
+    <string name="video_enhancement_mode_ai_desc">Experimental; uses Fast GPU fallback until the AI runtime is installed</string>
+    <string name="video_enhancement_ai_fallback">AI runtime is not included yet; Fast GPU fallback is active</string>
+</resources>
